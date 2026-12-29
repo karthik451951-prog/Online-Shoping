@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shop Products — ShopSphere</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-header"></header>
+
+  <main>
+    <div class="page-header">
+      <div class="container">
+        <h1>Product Catalogue</h1>
+        <p>Search, filter by category and price range, sort, and paginate live backend inventory.</p>
+      </div>
+    </div>
+
+    <div class="container">
+      <div id="catalog-alert"></div>
+      <div class="catalog-layout">
+        <!-- Filters Sidebar -->
+        <aside class="card filter-sidebar">
+          <div class="flex justify-between items-center mb-2">
+            <h3>Filters</h3>
+            <button type="button" class="btn btn-ghost btn-sm" id="reset-filters-btn">Reset</button>
+          </div>
+          <form id="filter-form">
+            <div class="form-group">
+              <label for="f-search">Search Keyword</label>
+              <input type="search" id="f-search" class="form-control" placeholder="e.g. Headphones, Watch" />
+            </div>
+            <div class="form-group">
+              <label for="f-category">Category</label>
+              <select id="f-category" class="form-control">
+                <option value="">All Categories</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="f-min">Min Price (₹)</label>
+                <input type="number" id="f-min" class="form-control" min="0" step="100" placeholder="0" />
+              </div>
+              <div class="form-group">
+                <label for="f-max">Max Price (₹)</label>
+                <input type="number" id="f-max" class="form-control" min="0" step="100" placeholder="50000" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="f-sort">Sort By</label>
+              <select id="f-sort" class="form-control">
+                <option value="createdAt:desc">Newest Arrivals</option>
+                <option value="price:asc">Price: Low to High</option>
+                <option value="price:desc">Price: High to Low</option>
+                <option value="name:asc">Name: A to Z</option>
+                <option value="name:desc">Name: Z to A</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Apply Filters</button>
+          </form>
+        </aside>
+
+        <!-- Product Results -->
+        <section>
+          <div class="catalog-topbar">
+            <div class="text-muted" id="results-count">Loading products...</div>
+            <div class="flex items-center gap-1">
+              <label for="f-size" class="text-muted" style="font-size:0.85rem;">Per page:</label>
+              <select id="f-size" class="form-control" style="width:auto;min-height:36px;padding:0.25rem 0.65rem;">
+                <option value="8" selected>8</option>
+                <option value="12">12</option>
+                <option value="20">20</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="product-grid" id="catalog-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+          <div class="pagination" id="pagination"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer id="app-footer"></footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/cart.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    UI.renderChrome("products");
+
+    const params = new URLSearchParams(window.location.search);
+    let currentPage = Number(params.get("page") || 0);
+
+    const searchEl = document.getElementById("f-search");
+    const categoryEl = document.getElementById("f-category");
+    const minEl = document.getElementById("f-min");
+    const maxEl = document.getElementById("f-max");
+    const sortEl = document.getElementById("f-sort");
+    const sizeEl = document.getElementById("f-size");
+    const grid = document.getElementById("catalog-grid");
+    const paginationEl = document.getElementById("pagination");
+    const countEl = document.getElementById("results-count");
+    const alertEl = document.getElementById("catalog-alert");
+
+    searchEl.value = params.get("search") || "";
+    minEl.value = params.get("minPrice") || "";
+    maxEl.value = params.get("maxPrice") || "";
+    if (params.get("sortBy")) {
+      sortEl.value = `${params.get("sortBy")}:${params.get("sortDir") || "asc"}`;
+    }
+
+    async function loadCategories() {
+      const selected = params.get("category") || "";
+      try {
+        const res = await Api.get("/api/products/categories");
+        const cats = (res && res.data) || [];
+        categoryEl.innerHTML = `<option value="">All Categories</option>` +
+          cats.map((c) => `<option value="${escapeHtml(c)}" ${c.toLowerCase() === selected.toLowerCase() ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
+      } catch {
+        if (selected) {
+          categoryEl.innerHTML = `<option value="">All Categories</option><option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)}</option>`;
+        }
+      }
+    }
+
+    async function fetchProducts(page = 0) {
+      currentPage = page;
+      alertEl.innerHTML = "";
+      grid.innerHTML = UI.skeletonCards(6);
+      const [sortBy, sortDir] = sortEl.value.split(":");
+      const q = new URLSearchParams();
+      q.set("page", page);
+      q.set("size", sizeEl.value);
+      q.set("sortBy", sortBy);
+      q.set("sortDir", sortDir);
+      if (searchEl.value.trim()) q.set("search", searchEl.value.trim());
+      if (categoryEl.value) q.set("category", categoryEl.value);
+      if (minEl.value) q.set("minPrice", minEl.value);
+      if (maxEl.value) q.set("maxPrice", maxEl.value);
+
+      try {
+        const res = await Api.get(`/api/products?${q.toString()}`);
+        const paged = res.data;
+        const items = paged.content || [];
+        countEl.textContent = `Showing ${items.length} of ${paged.totalElements} product(s)`;
+
+        if (!items.length) {
+          grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3>No matching products</h3><p>Try adjusting your search keywords, category, or price range.</p><button class="btn btn-secondary btn-sm" onclick="document.getElementById('reset-filters-btn').click()">Clear Filters</button></div>`;
+          paginationEl.innerHTML = "";
+          return;
+        }
+
+        grid.innerHTML = items.map(UI.productCardHtml).join("");
+        renderPagination(paged);
+      } catch (err) {
+        alertEl.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3>Unable to load products</h3><p>Ensure the ShopSphere API Gateway and Product Service are running.</p></div>`;
+        countEl.textContent = "0 products";
+        paginationEl.innerHTML = "";
+      }
+    }
+
+    function renderPagination(paged) {
+      if (paged.totalPages <= 1) {
+        paginationEl.innerHTML = "";
+        return;
+      }
+      let html = `<button class="page-btn" ${paged.first ? "disabled" : ""} onclick="fetchProducts(${paged.page - 1})">← Prev</button>`;
+      for (let i = 0; i < paged.totalPages; i++) {
+        html += `<button class="page-btn ${i === paged.page ? "active" : ""}" onclick="fetchProducts(${i})">${i + 1}</button>`;
+      }
+      html += `<button class="page-btn" ${paged.last ? "disabled" : ""} onclick="fetchProducts(${paged.page + 1})">Next →</button>`;
+      paginationEl.innerHTML = html;
+    }
+
+    document.getElementById("filter-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      fetchProducts(0);
+    });
+    sizeEl.addEventListener("change", () => fetchProducts(0));
+    sortEl.addEventListener("change", () => fetchProducts(0));
+    document.getElementById("reset-filters-btn").addEventListener("click", () => {
+      searchEl.value = "";
+      categoryEl.value = "";
+      minEl.value = "";
+      maxEl.value = "";
+      sortEl.value = "createdAt:desc";
+      fetchProducts(0);
+    });
+
+    (async () => {
+      await loadCategories();
+      if (params.get("category")) {
+        categoryEl.value = params.get("category");
+      }
+      await fetchProducts(currentPage);
+    })();
+  </script>
+</body>
+</html>

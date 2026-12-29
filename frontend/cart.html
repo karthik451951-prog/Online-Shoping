@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shopping Cart — ShopSphere</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-header"></header>
+
+  <main>
+    <div class="page-header">
+      <div class="container flex justify-between items-center flex-wrap gap-1">
+        <div>
+          <h1>Your Shopping Cart</h1>
+          <p>Review items and verify live stock before proceeding to checkout.</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="verify-stock-btn">Verify Live Stock</button>
+      </div>
+    </div>
+
+    <div class="container">
+      <div id="cart-alert"></div>
+      <div id="cart-content"></div>
+    </div>
+  </main>
+
+  <footer id="app-footer"></footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/cart.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    UI.renderChrome("cart");
+
+    const content = document.getElementById("cart-content");
+    const alertEl = document.getElementById("cart-alert");
+
+    function renderCart() {
+      const items = Cart.getItems();
+      if (!items.length) {
+        content.innerHTML = `
+          <div class="empty-state">
+            <h3>Your cart is empty</h3>
+            <p>Explore our catalogue and add your favorite items to get started.</p>
+            <a href="products.html" class="btn btn-primary">Continue Shopping</a>
+          </div>`;
+        return;
+      }
+
+      const subtotal = Cart.getSubtotal();
+      const shipping = subtotal >= 999 ? 0 : 99;
+      const total = subtotal + shipping;
+      const fallback = window.SHOPSPHERE_CONFIG.FALLBACK_IMAGE;
+
+      content.innerHTML = `
+        <div class="split-layout">
+          <div class="card">
+            ${items
+              .map(
+                (item) => `
+              <div class="cart-item">
+                <img src="${escapeHtml(window.productImageUrl(item.imageUrl))}" alt="${escapeHtml(item.name)}"
+                     onerror="this.onerror=null;this.src='${fallback}';" />
+                <div>
+                  <a href="product-details.html?id=${item.id}" style="font-weight:700;font-size:1rem;">${escapeHtml(item.name)}</a>
+                  <div class="text-muted" style="font-size:0.84rem;">${escapeHtml(item.category || "")} • Unit: ${formatCurrency(item.price)}</div>
+                  <div class="flex items-center gap-1 mt-1">
+                    <div class="qty-control" style="transform:scale(0.92);transform-origin:left;">
+                      <button type="button" onclick="changeQty(${item.id}, ${item.quantity - 1})">−</button>
+                      <input type="number" value="${item.quantity}" min="1" onchange="changeQty(${item.id}, this.value)" />
+                      <button type="button" onclick="changeQty(${item.id}, ${item.quantity + 1})">+</button>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="removeItem(${item.id})">Remove</button>
+                  </div>
+                </div>
+                <div style="text-align:right;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;">
+                  ${formatCurrency(item.price * item.quantity)}
+                </div>
+              </div>`
+              )
+              .join("")}
+          </div>
+
+          <aside class="card">
+            <h3 style="margin-bottom:1rem;">Order Summary</h3>
+            <div class="summary-row"><span>Subtotal (${Cart.getCount()} items)</span><strong>${formatCurrency(subtotal)}</strong></div>
+            <div class="summary-row"><span>Shipping (estimated)</span><strong>${shipping === 0 ? "FREE" : formatCurrency(shipping)}</strong></div>
+            <div class="summary-row summary-total"><span>Total</span><span>${formatCurrency(total)}</span></div>
+            <p class="form-hint mt-1">Note: Final charged order amount is always calculated authoritatively from live Product Service prices (excluding demo shipping fee).</p>
+            <div class="mt-3" style="display:grid;gap:0.6rem;">
+              <a href="checkout.html" class="btn btn-primary btn-block btn-lg">Proceed to Checkout</a>
+              <a href="products.html" class="btn btn-secondary btn-block">Continue Shopping</a>
+            </div>
+          </aside>
+        </div>
+      `;
+    }
+
+    window.changeQty = function (id, qty) {
+      if (Number(qty) < 1) return;
+      Cart.updateQuantity(id, qty);
+      renderCart();
+    };
+
+    window.removeItem = function (id) {
+      Cart.removeItem(id);
+      renderCart();
+    };
+
+    document.getElementById("verify-stock-btn").addEventListener("click", async () => {
+      const items = Cart.getItems();
+      if (!items.length) return;
+      alertEl.innerHTML = "";
+      try {
+        const issues = [];
+        for (const item of items) {
+          const res = await Api.get(`/api/products/${item.id}/stock?quantity=${item.quantity}`);
+          if (!res.data.available) {
+            issues.push(`"${item.name}": requested ${item.quantity}, available ${res.data.availableQuantity}`);
+          }
+        }
+        if (issues.length) {
+          alertEl.innerHTML = `<div class="alert alert-warning"><strong>Stock adjustment needed:</strong> ${escapeHtml(issues.join(" • "))}</div>`;
+        } else {
+          alertEl.innerHTML = `<div class="alert alert-success">All items in your cart are currently in stock!</div>`;
+        }
+      } catch (err) {
+        alertEl.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+      }
+    });
+
+    renderCart();
+  </script>
+</body>
+</html>

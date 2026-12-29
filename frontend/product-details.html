@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Product Details — ShopSphere</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-header"></header>
+
+  <main class="section">
+    <div class="container">
+      <div class="mb-2">
+        <a href="products.html" class="text-muted" style="font-size:0.9rem;">← Back to Catalogue</a>
+      </div>
+      <div id="details-container">
+        <div class="card"><p class="text-muted">Loading product details...</p></div>
+      </div>
+    </div>
+  </main>
+
+  <footer id="app-footer"></footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/cart.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    UI.renderChrome("products");
+
+    const params = new URLSearchParams(window.location.search);
+    const productId = params.get("id");
+    const container = document.getElementById("details-container");
+
+    async function loadProduct() {
+      if (!productId) {
+        container.innerHTML = `<div class="empty-state"><h3>No product selected</h3><p>Return to the catalogue to choose a product.</p><a href="products.html" class="btn btn-primary">Browse Products</a></div>`;
+        return;
+      }
+
+      try {
+        const res = await Api.get(`/api/products/${productId}`);
+        const p = res.data;
+        const available = p.active && p.quantity > 0;
+        const fallback = window.SHOPSPHERE_CONFIG.FALLBACK_IMAGE;
+
+        document.title = `${p.name} — ShopSphere`;
+        container.innerHTML = `
+          <div class="details-grid">
+            <div class="details-image">
+              <img src="${escapeHtml(window.productImageUrl(p.imageUrl))}" alt="${escapeHtml(p.name)}"
+                   onerror="this.onerror=null;this.src='${fallback}';" />
+            </div>
+            <div class="card" style="padding:2rem;">
+              <div class="flex items-center gap-1 mb-2">
+                <span class="badge badge-confirmed">${escapeHtml(p.category)}</span>
+                ${available ? `<span class="badge badge-success">${p.quantity} in stock</span>` : `<span class="badge badge-failed">Out of Stock</span>`}
+              </div>
+              <h1 style="font-size:1.85rem;margin-bottom:0.35rem;">${escapeHtml(p.name)}</h1>
+              <p class="text-muted" style="font-size:0.9rem;margin-bottom:1.1rem;">Brand: <strong>${escapeHtml(p.brand || "ShopSphere")}</strong> • SKU #${p.id}</p>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:2.1rem;font-weight:800;color:var(--primary);margin-bottom:1.25rem;">
+                ${formatCurrency(p.price)}
+              </div>
+              <p style="color:var(--text);margin-bottom:1.75rem;line-height:1.7;">
+                ${escapeHtml(p.description || "High quality product from the ShopSphere curated catalogue.")}
+              </p>
+
+              <div class="flex items-center gap-2 flex-wrap mb-2">
+                <div class="qty-control">
+                  <button type="button" id="qty-minus">−</button>
+                  <input type="number" id="qty-input" value="1" min="1" max="${Math.max(1, p.quantity)}" ${available ? "" : "disabled"} />
+                  <button type="button" id="qty-plus">+</button>
+                </div>
+                <button type="button" class="btn btn-primary btn-lg" id="add-to-cart-btn" ${available ? "" : "disabled"}>
+                  Add to Cart
+                </button>
+                <button type="button" class="btn btn-accent btn-lg" id="buy-now-btn" ${available ? "" : "disabled"}>
+                  Buy Now
+                </button>
+              </div>
+
+              <div class="mt-3" style="border-top:1px solid var(--border);padding-top:1rem;font-size:0.86rem;color:var(--text-muted);display:grid;gap:0.35rem;">
+                <span>✓ Live stock verified directly against Product Service (MySQL <code>productdb</code>)</span>
+                <span>✓ Prices are authoritatively recalculated on the server during checkout</span>
+                <span>✓ Simulated payments only — safe for learning and demos</span>
+              </div>
+            </div>
+          </div>
+        `;
+
+        const qtyInput = document.getElementById("qty-input");
+        document.getElementById("qty-minus").onclick = () => {
+          qtyInput.value = Math.max(1, Number(qtyInput.value) - 1);
+        };
+        document.getElementById("qty-plus").onclick = () => {
+          qtyInput.value = Math.min(Math.max(1, p.quantity), Number(qtyInput.value) + 1);
+        };
+
+        document.getElementById("add-to-cart-btn").onclick = async () => {
+          const qty = Number(qtyInput.value) || 1;
+          try {
+            const stockCheck = await Api.get(`/api/products/${p.id}/stock?quantity=${qty}`);
+            if (!stockCheck.data.available) {
+              UI.toast(`Only ${stockCheck.data.availableQuantity} unit(s) available.`, "warning");
+              return;
+            }
+            Cart.addItem(p, qty);
+          } catch (err) {
+            UI.toast(err.message, "error");
+          }
+        };
+
+        document.getElementById("buy-now-btn").onclick = async () => {
+          const qty = Number(qtyInput.value) || 1;
+          const ok = Cart.addItem(p, qty);
+          if (ok) window.location.href = "checkout.html";
+        };
+      } catch (err) {
+        container.innerHTML = `<div class="empty-state"><h3>Could not load product</h3><p>${escapeHtml(err.message)}</p><a href="products.html" class="btn btn-primary">Back to Catalogue</a></div>`;
+      }
+    }
+
+    loadProduct();
+  </script>
+</body>
+</html>

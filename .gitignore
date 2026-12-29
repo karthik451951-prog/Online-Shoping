@@ -1,0 +1,45 @@
+# Compiled Java & Maven output
+**/target/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+
+# Maven wrapper jar (if added later)
+!.mvn/wrapper/maven-wrapper.jar
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# IDE files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+
+# OS generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs & temporary files
+logs/
+tmp/
+*.tmp
+*.bak
+
+# Docker local volumes (if mapped locally)
+mysql-data/
+
+# Node (if any dev tools are installed locally)
+node_modules/

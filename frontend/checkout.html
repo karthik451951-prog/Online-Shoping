@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Checkout — ShopSphere</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-header"></header>
+
+  <main>
+    <div class="page-header">
+      <div class="container">
+        <h1>Checkout</h1>
+        <p>Complete your order with our simulated learning payment gateway (no real card or UPI details collected).</p>
+      </div>
+    </div>
+
+    <div class="container">
+      <div id="checkout-alert"></div>
+      <div id="checkout-root"></div>
+    </div>
+  </main>
+
+  <footer id="app-footer"></footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/cart.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    UI.renderChrome("cart");
+
+    if (!Auth.requireAuth()) {
+      // Redirecting to login.html
+    } else {
+      initCheckout();
+    }
+
+    function initCheckout() {
+      const root = document.getElementById("checkout-root");
+      const alertEl = document.getElementById("checkout-alert");
+      const items = Cart.getItems();
+      const user = Auth.getUser();
+
+      if (!items.length) {
+        root.innerHTML = `
+          <div class="empty-state">
+            <h3>Nothing to checkout</h3>
+            <p>Add products to your cart before proceeding to checkout.</p>
+            <a href="products.html" class="btn btn-primary">Browse Catalogue</a>
+          </div>`;
+        return;
+      }
+
+      const subtotal = Cart.getSubtotal();
+      // Keep one idempotency key per checkout view so double-clicking Place Order won't duplicate orders
+      const idempotencyKey = `web-${user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      root.innerHTML = `
+        <div class="split-layout">
+          <form class="card" id="checkout-form">
+            <h3 style="margin-bottom:1rem;">1. Customer &amp; Shipping Details</h3>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Full Name</label>
+                <input type="text" class="form-control" value="${escapeHtml(user.fullName)}" disabled />
+              </div>
+              <div class="form-group">
+                <label>Email Address</label>
+                <input type="email" class="form-control" value="${escapeHtml(user.email)}" disabled />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="shipping-address">Shipping Address *</label>
+              <textarea id="shipping-address" class="form-control" required minlength="5"
+                        placeholder="House / Street, Area, City, State, PIN Code">${escapeHtml(user.address || "")}</textarea>
+            </div>
+
+            <h3 style="margin:1.5rem 0 0.85rem;">2. Payment Method (Simulated)</h3>
+            <div class="alert alert-info" style="font-size:0.84rem;">
+              <strong>Safety Notice:</strong> This is a learning simulation. Never enter real card numbers, CVV, UPI PINs, or banking passwords.
+            </div>
+
+            <label class="payment-option selected">
+              <input type="radio" name="paymentMethod" value="UPI_SIMULATED" checked />
+              <div>
+                <strong>UPI (Simulated)</strong>
+                <div class="text-muted" style="font-size:0.82rem;">Instant simulated UPI confirmation with unique transaction reference.</div>
+              </div>
+            </label>
+            <label class="payment-option">
+              <input type="radio" name="paymentMethod" value="CARD_SIMULATED" />
+              <div>
+                <strong>Card Payment (Simulated)</strong>
+                <div class="text-muted" style="font-size:0.82rem;">Deterministic card gateway simulation — no card data requested.</div>
+              </div>
+            </label>
+            <label class="payment-option">
+              <input type="radio" name="paymentMethod" value="COD" />
+              <div>
+                <strong>Cash on Delivery (COD)</strong>
+                <div class="text-muted" style="font-size:0.82rem;">Order confirmed immediately and logged in Payment Service.</div>
+              </div>
+            </label>
+
+            <label class="flex items-center gap-1 mt-2" style="font-size:0.86rem;cursor:pointer;">
+              <input type="checkbox" id="simulate-failure" />
+              <span>Simulate payment failure (tests Order Service automatic stock restoration!)</span>
+            </label>
+
+            <button type="submit" class="btn btn-primary btn-lg btn-block mt-3" id="place-order-btn">
+              Place Order • ${formatCurrency(subtotal)}
+            </button>
+          </form>
+
+          <aside class="card">
+            <h3 style="margin-bottom:1rem;">Order Summary</h3>
+            <div style="display:grid;gap:0.75rem;margin-bottom:1rem;">
+              ${items
+                .map(
+                  (i) => `
+                <div class="flex justify-between items-center" style="font-size:0.9rem;">
+                  <div>
+                    <div style="font-weight:600;">${escapeHtml(i.name)}</div>
+                    <div class="text-muted" style="font-size:0.8rem;">Qty: ${i.quantity} × ${formatCurrency(i.price)}</div>
+                  </div>
+                  <strong>${formatCurrency(i.price * i.quantity)}</strong>
+                </div>`
+                )
+                .join("")}
+            </div>
+            <div class="summary-row summary-total">
+              <span>Order Total</span>
+              <span>${formatCurrency(subtotal)}</span>
+            </div>
+            <p class="form-hint mt-1">Order Service calls Product Service to validate/reserve stock and Payment Service to process payment via OpenFeign.</p>
+          </aside>
+        </div>
+      `;
+
+      document.querySelectorAll(".payment-option").forEach((label) => {
+        label.addEventListener("click", () => {
+          document.querySelectorAll(".payment-option").forEach((l) => l.classList.remove("selected"));
+          label.classList.add("selected");
+        });
+      });
+
+      document.getElementById("checkout-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        alertEl.innerHTML = "";
+        const btn = document.getElementById("place-order-btn");
+        btn.disabled = true;
+        btn.textContent = "Processing order via microservices...";
+
+        const shippingAddress = document.getElementById("shipping-address").value.trim();
+        const paymentMethod = document.querySelector("input[name='paymentMethod']:checked").value;
+        const simulatePaymentFailure = document.getElementById("simulate-failure").checked;
+
+        try {
+          const res = await Api.post("/api/orders", {
+            shippingAddress,
+            paymentMethod,
+            simulatePaymentFailure,
+            idempotencyKey,
+            items: items.map((i) => ({ productId: i.id, quantity: i.quantity }))
+          });
+
+          const order = res.data;
+          const isPaid = order.status === "PAID";
+          if (isPaid) {
+            Cart.clear();
+          }
+
+          root.innerHTML = `
+            <div class="card" style="max-width:680px;margin:0 auto;text-align:center;padding:2.5rem;">
+              <div style="font-size:3rem;margin-bottom:0.5rem;">${isPaid ? "✅" : "⚠️"}</div>
+              <h2>${isPaid ? "Order Confirmed &amp; Paid!" : "Payment Failed — Stock Restored"}</h2>
+              <p class="text-muted mt-1">${escapeHtml(res.message)}</p>
+              <div class="card mt-3" style="text-align:left;background:var(--surface-alt);">
+                <div class="summary-row"><span>Order Number</span><strong>${escapeHtml(order.orderNumber)}</strong></div>
+                <div class="summary-row"><span>Order Status</span>${UI.statusBadge(order.status)}</div>
+                <div class="summary-row"><span>Payment Status</span>${UI.statusBadge(order.paymentStatus)}</div>
+                <div class="summary-row"><span>Payment Method</span><strong>${escapeHtml(order.paymentMethod)}</strong></div>
+                <div class="summary-row"><span>Transaction Ref</span><strong>${escapeHtml(order.transactionReference || "—")}</strong></div>
+                <div class="summary-row"><span>Stock Compensated</span><strong>${order.stockRestored ? "Yes (restored)" : "No"}</strong></div>
+                <div class="summary-row summary-total"><span>Total Amount</span><span>${formatCurrency(order.totalAmount)}</span></div>
+              </div>
+              <div class="flex justify-between gap-1 mt-3 flex-wrap" style="justify-content:center;">
+                <a href="dashboard.html" class="btn btn-primary">View My Orders</a>
+                <a href="products.html" class="btn btn-secondary">Continue Shopping</a>
+              </div>
+            </div>
+          `;
+        } catch (err) {
+          alertEl.innerHTML = `<div class="alert alert-error"><strong>Order failed:</strong> ${escapeHtml(err.message)}</div>`;
+          btn.disabled = false;
+          btn.textContent = `Place Order • ${formatCurrency(subtotal)}`;
+        }
+      });
+    }
+  </script>
+</body>
+</html>

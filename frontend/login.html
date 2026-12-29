@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In / Register — ShopSphere</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-header"></header>
+
+  <main class="auth-wrapper">
+    <div class="auth-card">
+      <div style="text-align:center;margin-bottom:1.5rem;">
+        <div class="brand-mark" style="margin:0 auto 0.75rem;width:48px;height:48px;font-size:1.3rem;">S</div>
+        <h2>Welcome to ShopSphere</h2>
+        <p class="text-muted" style="font-size:0.9rem;">Sign in or create a customer account to shop securely.</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="tab-login">Sign In</button>
+        <button type="button" class="auth-tab" id="tab-register">Create Account</button>
+      </div>
+
+      <div id="auth-alert"></div>
+
+      <!-- Login Form -->
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-email">Email Address</label>
+          <input type="email" id="login-email" class="form-control" required placeholder="you@example.com" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" class="form-control" required placeholder="••••••••" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block btn-lg mt-2" id="login-submit">Sign In</button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" class="hidden">
+        <div class="form-group">
+          <label for="reg-name">Full Name *</label>
+          <input type="text" id="reg-name" class="form-control" required minlength="2" placeholder="Priya Nair" />
+        </div>
+        <div class="form-group">
+          <label for="reg-email">Email Address *</label>
+          <input type="email" id="reg-email" class="form-control" required placeholder="priya@example.com" />
+        </div>
+        <div class="form-group">
+          <label for="reg-password">Password * (min 6 characters)</label>
+          <input type="password" id="reg-password" class="form-control" required minlength="6" placeholder="Create a strong password" />
+        </div>
+        <div class="form-group">
+          <label for="reg-phone">Phone Number</label>
+          <input type="tel" id="reg-phone" class="form-control" placeholder="+91 9876543210" />
+        </div>
+        <div class="form-group">
+          <label for="reg-address">Default Shipping Address</label>
+          <textarea id="reg-address" class="form-control" rows="2" placeholder="Street, City, State, PIN"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block btn-lg mt-2" id="reg-submit">Create Account</button>
+      </form>
+
+      <div class="alert alert-info mt-3" style="font-size:0.8rem;margin-bottom:0;">
+        <strong>Dev Admin Tip:</strong> Default admin credentials are set via <code>ADMIN_EMAIL</code> / <code>ADMIN_PASSWORD</code> environment variables in User Service (documented in <code>.env.example</code> and <code>README.md</code>).
+      </div>
+    </div>
+  </main>
+
+  <footer id="app-footer"></footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/cart.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    UI.renderChrome();
+
+    const params = new URLSearchParams(window.location.search);
+    const nextUrl = params.get("next");
+    const alertEl = document.getElementById("auth-alert");
+    const tabLogin = document.getElementById("tab-login");
+    const tabRegister = document.getElementById("tab-register");
+    const loginForm = document.getElementById("login-form");
+    const regForm = document.getElementById("register-form");
+
+    function switchTab(mode) {
+      alertEl.innerHTML = "";
+      if (mode === "login") {
+        tabLogin.classList.add("active");
+        tabRegister.classList.remove("active");
+        loginForm.classList.remove("hidden");
+        regForm.classList.add("hidden");
+      } else {
+        tabRegister.classList.add("active");
+        tabLogin.classList.remove("active");
+        regForm.classList.remove("hidden");
+        loginForm.classList.add("hidden");
+      }
+    }
+
+    tabLogin.addEventListener("click", () => switchTab("login"));
+    tabRegister.addEventListener("click", () => switchTab("register"));
+    if (params.get("mode") === "register") switchTab("register");
+
+    function redirectAfterAuth(user) {
+      if (nextUrl) {
+        window.location.href = decodeURIComponent(nextUrl);
+      } else if (user.role === "ADMIN") {
+        window.location.href = "admin.html";
+      } else {
+        window.location.href = "dashboard.html";
+      }
+    }
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      alertEl.innerHTML = "";
+      const btn = document.getElementById("login-submit");
+      btn.disabled = true;
+      btn.textContent = "Signing in...";
+
+      try {
+        const res = await Api.post(
+          "/api/auth/login",
+          {
+            email: document.getElementById("login-email").value.trim(),
+            password: document.getElementById("login-password").value
+          },
+          { skipAuthRedirect: true }
+        );
+        Auth.setSession(res.data.token, res.data.user);
+        UI.toast(`Welcome back, ${res.data.user.fullName}!`, "success");
+        redirectAfterAuth(res.data.user);
+      } catch (err) {
+        alertEl.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+        btn.disabled = false;
+        btn.textContent = "Sign In";
+      }
+    });
+
+    regForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      alertEl.innerHTML = "";
+      const btn = document.getElementById("reg-submit");
+      btn.disabled = true;
+      btn.textContent = "Creating account...";
+
+      try {
+        const res = await Api.post(
+          "/api/auth/register",
+          {
+            fullName: document.getElementById("reg-name").value.trim(),
+            email: document.getElementById("reg-email").value.trim(),
+            password: document.getElementById("reg-password").value,
+            phone: document.getElementById("reg-phone").value.trim(),
+            address: document.getElementById("reg-address").value.trim()
+          },
+          { skipAuthRedirect: true }
+        );
+        Auth.setSession(res.data.token, res.data.user);
+        UI.toast("Account created successfully!", "success");
+        redirectAfterAuth(res.data.user);
+      } catch (err) {
+        alertEl.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+        btn.disabled = false;
+        btn.textContent = "Create Account";
+      }
+    });
+  </script>
+</body>
+</html>

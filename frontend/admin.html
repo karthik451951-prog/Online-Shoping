@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — ShopSphere</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header id="app-header"></header>
+
+  <main>
+    <div class="page-header">
+      <div class="container flex justify-between items-center flex-wrap gap-1">
+        <div>
+          <h1>Admin Control Center</h1>
+          <p>Live analytics, inventory alerts, catalogue CRUD, user RBAC, orders, and simulated payment logs.</p>
+        </div>
+        <div class="flex gap-1">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="loadAllAdminData()">↻ Refresh All</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openProductModal()">+ Add Product</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="container">
+      <div id="admin-alert"></div>
+
+      <!-- KPI Summary Cards (100% live backend data) -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="label">Total Users</div>
+          <div class="value" id="kpi-users">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="label">Total Products</div>
+          <div class="value" id="kpi-products">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="label">Total Orders</div>
+          <div class="value" id="kpi-orders">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="label">Revenue (SUCCESS)</div>
+          <div class="value" style="color:var(--success);" id="kpi-revenue">—</div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="admin-tabs">
+        <button type="button" class="admin-tab active" data-tab="overview">Overview &amp; Analytics</button>
+        <button type="button" class="admin-tab" data-tab="products">Product Management</button>
+        <button type="button" class="admin-tab" data-tab="orders">Order Management</button>
+        <button type="button" class="admin-tab" data-tab="users">User Management</button>
+        <button type="button" class="admin-tab" data-tab="payments">Payment History</button>
+      </div>
+
+      <!-- Overview Tab -->
+      <section id="tab-overview">
+        <div class="charts-grid">
+          <div class="card">
+            <h3 style="margin-bottom:0.85rem;">Orders by Status</h3>
+            <div class="chart-box"><canvas id="orderStatusChart"></canvas></div>
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom:0.85rem;">Inventory Units by Category</h3>
+            <div class="chart-box"><canvas id="inventoryChart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="split-layout" style="grid-template-columns:1.2fr 0.8fr;">
+          <div class="card">
+            <h3 style="margin-bottom:0.85rem;">Recent Orders</h3>
+            <div id="recent-orders-wrap"></div>
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom:0.85rem;">Low-Stock Alerts (≤ 10)</h3>
+            <div id="low-stock-wrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Products Tab -->
+      <section id="tab-products" class="hidden">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th><th>Name</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-products-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Orders Tab -->
+      <section id="tab-orders" class="hidden">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Order #</th><th>User ID</th><th>Date</th><th>Total</th><th>Payment</th><th>Status</th><th>Update</th>
+              </tr>
+            </thead>
+            <tbody id="admin-orders-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Users Tab -->
+      <section id="tab-users" class="hidden">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th><th>Full Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Joined</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-users-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Payments Tab -->
+      <section id="tab-payments" class="hidden">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th><th>Order #</th><th>User</th><th>Amount</th><th>Method</th><th>Txn Reference</th><th>Status</th><th>Date</th><th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="admin-payments-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Product CRUD Modal -->
+  <div class="modal-backdrop" id="product-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="product-modal-title">Add Product</h3>
+        <button type="button" class="modal-close" onclick="closeProductModal()">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="product-form">
+          <input type="hidden" id="pm-id" />
+          <div class="form-group">
+            <label for="pm-name">Product Name *</label>
+            <input type="text" id="pm-name" class="form-control" required minlength="2" />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="pm-category">Category *</label>
+              <input type="text" id="pm-category" class="form-control" required placeholder="Electronics" />
+            </div>
+            <div class="form-group">
+              <label for="pm-brand">Brand</label>
+              <input type="text" id="pm-brand" class="form-control" placeholder="SoundCraft" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="pm-price">Price (₹) *</label>
+              <input type="number" id="pm-price" class="form-control" required min="0.01" step="0.01" />
+            </div>
+            <div class="form-group">
+              <label for="pm-qty">Stock Quantity *</label>
+              <input type="number" id="pm-qty" class="form-control" required min="0" step="1" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="pm-image">Image URL</label>
+            <input type="url" id="pm-image" class="form-control" placeholder="https://images.unsplash.com/..." />
+          </div>
+          <div class="form-group">
+            <label for="pm-desc">Description</label>
+            <textarea id="pm-desc" class="form-control" rows="3"></textarea>
+          </div>
+          <label class="flex items-center gap-1 mb-2">
+            <input type="checkbox" id="pm-active" checked />
+            <span>Active (visible in storefront)</span>
+          </label>
+          <div class="flex justify-between gap-1 mt-2">
+            <button type="button" class="btn btn-secondary" onclick="closeProductModal()">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="pm-save-btn">Save Product</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <footer id="app-footer"></footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/cart.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    UI.renderChrome("admin");
+
+    let adminProducts = [];
+    let adminOrders = [];
+    let adminUsers = [];
+    let adminPayments = [];
+    let orderStatusChart = null;
+    let inventoryChart = null;
+
+    // Tab switching
+    document.querySelectorAll(".admin-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".admin-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        ["overview", "products", "orders", "users", "payments"].forEach((t) => {
+          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== target);
+        });
+      });
+    });
+
+    if (Auth.requireAdmin()) {
+      loadAllAdminData();
+    }
+
+    async function loadAllAdminData() {
+      const alertEl = document.getElementById("admin-alert");
+      alertEl.innerHTML = "";
+      try {
+        const [prodRes, lowStockRes, userRes, orderRes, paymentRes, paySummaryRes] = await Promise.all([
+          Api.get("/api/products?includeInactive=true&page=0&size=100&sortBy=id&sortDir=asc"),
+          Api.get("/api/products/low-stock?threshold=10"),
+          Api.get("/api/users"),
+          Api.get("/api/orders"),
+          Api.get("/api/payments"),
+          Api.get("/api/payments/summary")
+        ]);
+
+        adminProducts = (prodRes.data && prodRes.data.content) || [];
+        const lowStock = lowStockRes.data || [];
+        adminUsers = userRes.data || [];
+        adminOrders = orderRes.data || [];
+        adminPayments = paymentRes.data || [];
+        const paySummary = paySummaryRes.data || { totalRevenue: 0 };
+
+        document.getElementById("kpi-users").textContent = adminUsers.length;
+        document.getElementById("kpi-products").textContent = prodRes.data.totalElements ?? adminProducts.length;
+        document.getElementById("kpi-orders").textContent = adminOrders.length;
+        document.getElementById("kpi-revenue").textContent = formatCurrency(paySummary.totalRevenue || 0);
+
+        renderCharts();
+        renderRecentOrders();
+        renderLowStock(lowStock);
+        renderProductsTable();
+        renderOrdersTable();
+        renderUsersTable();
+        renderPaymentsTable();
+      } catch (err) {
+        alertEl.innerHTML = `<div class="alert alert-error"><strong>Admin data load error:</strong> ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderCharts() {
+      if (typeof Chart === "undefined") return;
+
+      const statusCounts = {};
+      adminOrders.forEach((o) => {
+        statusCounts[o.status] = (statusCounts[o.status] || 0) + 1;
+      });
+      const statusLabels = Object.keys(statusCounts);
+      const statusValues = Object.values(statusCounts);
+
+      if (orderStatusChart) orderStatusChart.destroy();
+      orderStatusChart = new Chart(document.getElementById("orderStatusChart"), {
+        type: "doughnut",
+        data: {
+          labels: statusLabels.length ? statusLabels : ["No Orders"],
+          datasets: [{
+            data: statusValues.length ? statusValues : [1],
+            backgroundColor: ["#059669", "#4f46e5", "#0d9488", "#d97706", "#dc2626", "#64748b", "#8b5cf6"]
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
+      });
+
+      const catStock = {};
+      adminProducts.forEach((p) => {
+        catStock[p.category] = (catStock[p.category] || 0) + (Number(p.quantity) || 0);
+      });
+
+      if (inventoryChart) inventoryChart.destroy();
+      inventoryChart = new Chart(document.getElementById("inventoryChart"), {
+        type: "bar",
+        data: {
+          labels: Object.keys(catStock),
+          datasets: [{
+            label: "Units in Stock",
+            data: Object.values(catStock),
+            backgroundColor: "#4f46e5",
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+    }
+
+    function renderRecentOrders() {
+      const wrap = document.getElementById("recent-orders-wrap");
+      const recent = adminOrders.slice(0, 5);
+      if (!recent.length) {
+        wrap.innerHTML = `<p class="text-muted">No orders placed yet.</p>`;
+        return;
+      }
+      wrap.innerHTML = `<table><thead><tr><th>Order #</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>
+        ${recent.map((o) => `<tr><td><strong>${escapeHtml(o.orderNumber)}</strong></td><td>${formatCurrency(o.totalAmount)}</td><td>${UI.statusBadge(o.status)}</td><td>${formatDate(o.orderDate)}</td></tr>`).join("")}
+      </tbody></table>`;
+    }
+
+    function renderLowStock(lowStock) {
+      const wrap = document.getElementById("low-stock-wrap");
+      if (!lowStock.length) {
+        wrap.innerHTML = `<div class="alert alert-success" style="margin:0;">All active products have healthy stock levels!</div>`;
+        return;
+      }
+      wrap.innerHTML = lowStock
+        .map(
+          (p) => `
+        <div class="flex justify-between items-center" style="padding:0.65rem 0;border-bottom:1px solid var(--border);">
+          <div>
+            <div style="font-weight:600;font-size:0.9rem;">${escapeHtml(p.name)}</div>
+            <div class="text-muted" style="font-size:0.78rem;">${escapeHtml(p.category)}</div>
+          </div>
+          <span class="badge badge-warning">${p.quantity} left</span>
+        </div>`
+        )
+        .join("");
+    }
+
+    function renderProductsTable() {
+      document.getElementById("admin-products-body").innerHTML = adminProducts
+        .map(
+          (p) => `
+        <tr>
+          <td>#${p.id}</td>
+          <td><strong>${escapeHtml(p.name)}</strong><div class="text-muted" style="font-size:0.78rem;">${escapeHtml(p.brand || "")}</div></td>
+          <td>${escapeHtml(p.category)}</td>
+          <td>${formatCurrency(p.price)}</td>
+          <td><span class="badge ${p.quantity <= 10 ? "badge-warning" : "badge-success"}">${p.quantity}</span></td>
+          <td>${p.active ? UI.statusBadge("ACTIVE") : UI.statusBadge("INACTIVE")}</td>
+          <td style="white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm" onclick="editProduct(${p.id})">Edit</button>
+            <button class="btn btn-ghost btn-sm" onclick="toggleProductStatus(${p.id}, ${!p.active})">${p.active ? "Deactivate" : "Activate"}</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Delete</button>
+          </td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    function renderOrdersTable() {
+      const statuses = ["PENDING", "CONFIRMED", "PAID", "SHIPPED", "DELIVERED", "CANCELLED", "FAILED"];
+      document.getElementById("admin-orders-body").innerHTML = adminOrders
+        .map(
+          (o) => `
+        <tr>
+          <td><strong>${escapeHtml(o.orderNumber)}</strong></td>
+          <td>#${o.userId}</td>
+          <td>${formatDate(o.orderDate)}</td>
+          <td><strong>${formatCurrency(o.totalAmount)}</strong></td>
+          <td>${UI.statusBadge(o.paymentStatus)}</td>
+          <td>${UI.statusBadge(o.status)}</td>
+          <td>
+            <select class="form-control" style="min-height:34px;padding:0.2rem 0.5rem;width:auto;"
+                    onchange="updateOrderStatus(${o.id}, this.value)">
+              ${statuses.map((s) => `<option value="${s}" ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    function renderUsersTable() {
+      document.getElementById("admin-users-body").innerHTML = adminUsers
+        .map(
+          (u) => `
+        <tr>
+          <td>#${u.id}</td>
+          <td><strong>${escapeHtml(u.fullName)}</strong></td>
+          <td>${escapeHtml(u.email)}</td>
+          <td>${escapeHtml(u.phone || "—")}</td>
+          <td>${UI.statusBadge(u.role)}</td>
+          <td>${formatDate(u.createdAt)}</td>
+          <td style="white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm" onclick="toggleUserRole(${u.id}, '${u.role === "ADMIN" ? "CUSTOMER" : "ADMIN"}')">
+              Make ${u.role === "ADMIN" ? "Customer" : "Admin"}
+            </button>
+            <button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id})">Delete</button>
+          </td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    function renderPaymentsTable() {
+      document.getElementById("admin-payments-body").innerHTML = adminPayments
+        .map(
+          (p) => `
+        <tr>
+          <td>#${p.id}</td>
+          <td>#${p.orderId}</td>
+          <td>#${p.userId}</td>
+          <td><strong>${formatCurrency(p.amount)}</strong></td>
+          <td>${escapeHtml(p.paymentMethod)}</td>
+          <td><code>${escapeHtml(p.transactionReference)}</code></td>
+          <td>${UI.statusBadge(p.paymentStatus)}</td>
+          <td>${formatDate(p.paymentDate)}</td>
+          <td>
+            ${p.paymentStatus === "SUCCESS"
+              ? `<button class="btn btn-secondary btn-sm" onclick="refundPayment(${p.id})">Refund</button>`
+              : "—"}
+          </td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    // Product CRUD handlers
+    window.openProductModal = function (product = null) {
+      document.getElementById("product-modal-title").textContent = product ? `Edit Product #${product.id}` : "Add New Product";
+      document.getElementById("pm-id").value = product ? product.id : "";
+      document.getElementById("pm-name").value = product ? product.name : "";
+      document.getElementById("pm-category").value = product ? product.category : "";
+      document.getElementById("pm-brand").value = product ? product.brand || "" : "";
+      document.getElementById("pm-price").value = product ? product.price : "";
+      document.getElementById("pm-qty").value = product ? product.quantity : 10;
+      document.getElementById("pm-image").value = product ? product.imageUrl || "" : "";
+      document.getElementById("pm-desc").value = product ? product.description || "" : "";
+      document.getElementById("pm-active").checked = product ? Boolean(product.active) : true;
+      document.getElementById("product-modal").classList.add("open");
+    };
+
+    window.closeProductModal = function () {
+      document.getElementById("product-modal").classList.remove("open");
+    };
+
+    window.editProduct = function (id) {
+      const p = adminProducts.find((x) => x.id === id);
+      if (p) openProductModal(p);
+    };
+
+    document.getElementById("product-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("pm-id").value;
+      const body = {
+        name: document.getElementById("pm-name").value.trim(),
+        category: document.getElementById("pm-category").value.trim(),
+        brand: document.getElementById("pm-brand").value.trim(),
+        price: Number(document.getElementById("pm-price").value),
+        quantity: Number(document.getElementById("pm-qty").value),
+        imageUrl: document.getElementById("pm-image").value.trim(),
+        description: document.getElementById("pm-desc").value.trim(),
+        active: document.getElementById("pm-active").checked
+      };
+      try {
+        if (id) {
+          await Api.put(`/api/products/${id}`, body);
+          UI.toast("Product updated!", "success");
+        } else {
+          await Api.post("/api/products", body);
+          UI.toast("Product created!", "success");
+        }
+        closeProductModal();
+        loadAllAdminData();
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+    });
+
+    window.toggleProductStatus = async function (id, active) {
+      try {
+        await Api.patch(`/api/products/${id}/status?active=${active}`);
+        UI.toast(`Product ${active ? "activated" : "deactivated"}.`, "success");
+        loadAllAdminData();
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+    };
+
+    window.deleteProduct = async function (id) {
+      if (!confirm(`Permanently delete product #${id}?`)) return;
+      try {
+        await Api.delete(`/api/products/${id}`);
+        UI.toast("Product deleted.", "success");
+        loadAllAdminData();
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+    };
+
+    window.updateOrderStatus = async function (id, status) {
+      try {
+        await Api.patch(`/api/orders/${id}/status?status=${status}`);
+        UI.toast(`Order #${id} status updated to ${status}.`, "success");
+        loadAllAdminData();
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+    };
+
+    window.toggleUserRole = async function (id, role) {
+      try {
+        await Api.patch(`/api/users/${id}/role?role=${role}`);
+        UI.toast(`User #${id} role updated to ${role}.`, "success");
+        loadAllAdminData();
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+    };
+
+    window.deleteUser = async function (id) {
+      if (!confirm(`Delete user #${id}?`)) return;
+      try {
+        await Api.delete(`/api/users/${id}`);
+        UI.toast("User deleted.", "success");
+        loadAllAdminData();
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+    };
+
+    window.refundPayment = async function (id) {
+      if (!confirm(`Simulate refund for payment #${id}?`)) return;
+      try {
+        await Api.post(`/api/payments/${id}/refund`, {});
+        UI.toast("Payment refunded.", "success");
+        loadAllAdminData();
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+    };
+  </script>
+</body>
+</html>
